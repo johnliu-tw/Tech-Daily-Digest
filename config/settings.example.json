@@ -27,6 +27,13 @@
     "top_events": 7,
     "top_beginner_events": 3,
     "_comment_beginner": "新手友善區塊最多幾則（0-4 年經驗工程師導向，寧缺勿濫）",
+    "balance": {
+      "max_security": 2,
+      "max_per_category": 3,
+      "min_categories": 4,
+      "reserve_events": 4,
+      "_comment": "今日精選的主題平衡：Security 上限、各 category 上限、建議最少涵蓋類別數、備選遞補數"
+    },
     "summary_language": "zh-TW",
     "_comment": "摘要語言: 'zh-TW'（繁中）或 'en'（英文）"
   }

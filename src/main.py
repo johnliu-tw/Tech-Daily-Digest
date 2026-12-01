@@ -19,6 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from crawler import crawl_all
 from analyzer import analyze
 from notifier import send_to_line
+from archive import save_archive
 
 # ── 日誌設定 ──────────────────────────────────────────────
 logging.basicConfig(
@@ -89,7 +90,10 @@ def main():
                         help="跳過 LINE 傳送，僅印出分析結果（測試用）")
     parser.add_argument("--crawl-only", action="store_true",
                         help="只執行爬蟲，不呼叫 Claude（檢查來源用）")
+    parser.add_argument("--archive", action="store_true",
+                        help="dry-run 時也寫入存檔（正式執行在 LINE 成功後一律存檔）")
     args = parser.parse_args()
+    archive_dir = Path(os.environ.get("ARCHIVE_DIR") or ROOT / "archive")
 
     logger.info("=== Tech Daily Digest 啟動 ===")
 
@@ -150,6 +154,8 @@ def main():
     print()
 
     if args.dry_run:
+        if args.archive:
+            save_archive(events, archive_dir)
         logger.info("=== Dry-run 完成，跳過 LINE 傳送 ===")
         sys.exit(0)
 
@@ -158,6 +164,11 @@ def main():
     success = send_to_line(events, articles, settings)
 
     if success:
+        # 只存「實際送出」的內容；存檔失敗不影響已送出的推播
+        try:
+            save_archive(events, archive_dir)
+        except Exception as e:
+            logger.error(f"存檔失敗（LINE 已送出）: {e}")
         logger.info("=== 執行完成 ✓ ===")
     else:
         logger.error("LINE 傳送失敗")

@@ -6,6 +6,15 @@ on:
     - cron: "0 0 * * *"
   workflow_dispatch:  # 允許在 GitHub 上手動觸發（測試用）
 
+# 存檔需要 push 回 repo
+permissions:
+  contents: write
+
+# 避免兩次執行同時 push 存檔造成衝突
+concurrency:
+  group: tech-daily-digest
+  cancel-in-progress: false
+
 jobs:
   crawl-and-notify:
     runs-on: ubuntu-latest
@@ -24,6 +33,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -t . -v
+
       - name: Run Tech Digest
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -32,3 +44,7 @@ jobs:
           LINE_TARGET_TYPE: ${{ secrets.LINE_TARGET_TYPE }}
           LINE_TARGET_ID: ${{ secrets.LINE_TARGET_ID }}
         run: python src/main.py
+
+      # main.py 只在 LINE 推播成功後才寫入 archive/YYYY-MM.md
+      - name: Commit archive
+        run: bash scripts/commit_archive.sh

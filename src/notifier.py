@@ -3,6 +3,7 @@ notifier.py - 透過 LINE Messaging API 傳送摘要
 支援：私人訊息（pushMessage）與群組訊息
 """
 
+import os
 import requests
 import logging
 from collections import Counter
@@ -113,7 +114,9 @@ def send_to_line(events: dict, articles: list[dict], settings: dict) -> bool:
     }
 
     try:
-        resp = requests.post(LINE_PUSH_URL, json=payload, headers=headers, timeout=10)
+        # LINE_PUSH_URL 環境變數可覆寫（本地 e2e 測試指向假 server，避免真的推播）
+        push_url = os.environ.get("LINE_PUSH_URL") or LINE_PUSH_URL
+        resp = requests.post(push_url, json=payload, headers=headers, timeout=10)
         resp.raise_for_status()
         logger.info("LINE 訊息傳送成功")
         return True

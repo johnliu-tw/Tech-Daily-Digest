@@ -22,7 +22,13 @@
 │   ├── crawler.py            # 三合一爬蟲
 │   ├── analyzer.py           # Gemini API 分析
 │   ├── notifier.py           # LINE Messaging API 推播
+│   ├── archive.py            # 推播內容按月存檔
 │   └── main.py               # 主程式
+├── archive/                  # 每日推播存檔（YYYY-MM.md，由 Actions 自動 commit）
+├── scripts/
+│   ├── commit_archive.sh     # Actions 用：commit + push 存檔
+│   └── e2e_local.py          # 本地 e2e（真爬蟲 + 真 Gemini + 假 LINE）
+├── tests/                    # unittest
 ├── .env.example              # 環境變數範本
 ├── .github/workflows/
 │   └── daily.yml             # GitHub Actions 排程
@@ -100,8 +106,14 @@ cp .env.example .env
 # 測試含 AI 分析（不傳 LINE）
 .venv/bin/python3 src/main.py --dry-run
 
-# 完整執行（傳送 LINE）
+# 完整執行（傳送 LINE，成功後寫入 archive/YYYY-MM.md）
 .venv/bin/python3 src/main.py
+
+# 單元測試 + 離線流程測試
+.venv/bin/python3 -m unittest discover -s tests -t .
+
+# 本地 e2e：真實爬蟲 + Gemini，LINE 送到本地假 server，不會真的推播
+.venv/bin/python3 scripts/e2e_local.py
 ```
 
 `.env` 格式：
@@ -129,6 +141,14 @@ LINE_TARGET_ID=U開頭的UserId
 如需調整，編輯 `.github/workflows/daily.yml` 的 `cron` 欄位。
 
 也可以在 GitHub Actions 頁面點 **Run workflow** 手動觸發。
+
+LINE 推播成功後，當天內容會寫進 `archive/YYYY-MM.md`（台灣日期，同日重跑會覆蓋當天區段），
+並由 workflow 以 `github-actions[bot]` 身分 commit 回 repo（workflow 已設定 `permissions: contents: write`）。
+
+### 主題平衡
+
+「今日精選」以程式強制執行主題上限（LLM 不一定守 prompt）：Security 最多 2 則、其他 category 最多 3 則，
+超出的由模型提供的 reserve 備選遞補。可在 `settings.json` 的 `output.balance` 調整。
 
 ## 成本估算
 
