@@ -5,6 +5,11 @@ on:
     # 每天早上 8:00 台灣時間（UTC+8）= 00:00 UTC
     - cron: "0 0 * * *"
   workflow_dispatch:  # 允許在 GitHub 上手動觸發（測試用）
+    inputs:
+      crawl_only:
+        description: "只爬取來源、印出結果（不呼叫 Gemini、不推播 LINE、不存檔），用來檢查來源在 Actions 上抓不抓得到"
+        type: boolean
+        default: false
 
 # 存檔需要 push 回 repo
 permissions:
@@ -14,6 +19,10 @@ permissions:
 concurrency:
   group: tech-daily-digest
   cancel-in-progress: false
+
+env:
+  # 排程（schedule）沒有 inputs，一律視為正式執行
+  CRAWL_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.crawl_only && 'true' || 'false' }}
 
 jobs:
   crawl-and-notify:
@@ -36,7 +45,12 @@ jobs:
       - name: Run unit tests
         run: python -m unittest discover -s tests -t . -v
 
+      - name: Crawl only (source check)
+        if: env.CRAWL_ONLY == 'true'
+        run: python src/main.py --crawl-only
+
       - name: Run Tech Digest
+        if: env.CRAWL_ONLY != 'true'
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_MODEL: "gemini-3.5-flash-lite"
@@ -47,4 +61,5 @@ jobs:
 
       # main.py 只在 LINE 推播成功後才寫入 archive/YYYY-MM.md
       - name: Commit archive
+        if: env.CRAWL_ONLY != 'true'
         run: bash scripts/commit_archive.sh

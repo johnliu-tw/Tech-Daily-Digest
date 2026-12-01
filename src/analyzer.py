@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 # Prompt 不需要再叮嚀「輸出合法 JSON、不要加 code block」
 # 因為 response_mime_type 會強制保證輸出格式
 PROMPT_TEMPLATE = """你是一位技術新聞編輯，需要為兩種不同讀者整理每日科技摘要。
-以下是過去 24 小時內從各科技媒體抓取的文章列表（JSON 格式）。
+以下是過去 {lookback_hours} 小時內從各科技媒體抓取的文章列表（JSON 格式）。
 注意：部分文章的 published_at 標記為 "unknown"，請根據內容判斷是否為近期事件。
 
 請產出兩個區塊：
@@ -213,6 +213,7 @@ def analyze(articles: list[dict], settings: dict) -> dict:
         max_security=max_security,
         min_categories=min_categories,
         reserve_n=reserve_n,
+        lookback_hours=settings.get("crawler", {}).get("lookback_hours", 36),
     )
 
     logger.info(f"呼叫 Gemini API（model={model}，文章數={len(articles)}）")

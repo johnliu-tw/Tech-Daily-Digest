@@ -19,7 +19,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from crawler import crawl_all
 from analyzer import analyze
 from notifier import send_to_line
-from archive import save_archive
+from archive import load_sent_urls, normalize_url, save_archive
 
 # ── 日誌設定 ──────────────────────────────────────────────
 logging.basicConfig(
@@ -74,12 +74,13 @@ def load_settings() -> dict:
 
     # 預設值
     settings.setdefault("gemini", {}).setdefault("model", "gemini-2.0-flash")
-    settings.setdefault("crawler", {}).setdefault("lookback_hours", 24)
+    settings.setdefault("crawler", {}).setdefault("lookback_hours", 36)
     settings.setdefault("crawler", {}).setdefault("max_articles_per_source", 5)
     settings.setdefault("crawler", {}).setdefault("max_content_chars", 500)
     settings.setdefault("crawler", {}).setdefault("request_timeout", 15)
     settings.setdefault("crawler", {}).setdefault("user_agent", "TechCrawlerBot/1.0")
     settings.setdefault("output", {}).setdefault("top_events", 7)
+    settings.setdefault("output", {}).setdefault("dedupe_days", 14)
 
     return settings
 
@@ -104,6 +105,14 @@ def main():
     # 2. 抓取文章
     logger.info("步驟 1/3：抓取文章...")
     articles = crawl_all(sources, settings)
+
+    # 排除前幾天已經推播過的文章（日期只到「日」的來源會跨天重複出現）
+    dedupe_days = settings["output"].get("dedupe_days", 14)
+    sent_urls = load_sent_urls(archive_dir, days=dedupe_days)
+    if sent_urls:
+        before = len(articles)
+        articles = [a for a in articles if normalize_url(a.get("url", "")) not in sent_urls]
+        logger.info(f"排除近 {dedupe_days} 天已推播文章 {before - len(articles)} 篇，剩 {len(articles)} 篇")
 
     if not articles:
         logger.warning("沒有抓到任何文章，結束執行")

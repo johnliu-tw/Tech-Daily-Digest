@@ -1,5 +1,5 @@
 {
-  "_doc": "type 欄位: 'rss'=RSS/Atom feed | 'sitemap'=XML sitemap | 'web'=通用網頁爬取",
+  "_doc": "type 欄位: 'rss'=RSS/Atom feed | 'sitemap'=XML sitemap（可加 url_include regex）| 'web'=通用網頁爬取 | 'juejin'=掘金 API",
   "sources": [
     {
       "_section": "RSS feeds",
@@ -54,13 +54,15 @@
       "name": "Slack Engineering",
       "url": "https://slack.engineering/feed/",
       "type": "rss",
-      "category": "engineering"
+      "category": "engineering",
+      "_note": "feed 正常，部落格自 2026-07-14 後未更新"
     },
     {
       "name": "Google Developers Blog",
-      "url": "https://developers.googleblog.com/feeds/posts/default?alt=rss",
-      "type": "rss",
-      "category": "devtools"
+      "url": "https://developers.googleblog.com/sitemap.xml",
+      "type": "sitemap",
+      "category": "devtools",
+      "_note": "RSS 項目沒有日期，改用 sitemap lastmod（只到日），標題/摘要由文章頁補"
     },
     {
       "name": "PlanetScale Blog",
@@ -85,7 +87,9 @@
       "name": "Google AI Blog",
       "url": "https://blog.google/sitemap.xml",
       "type": "sitemap",
-      "category": "ai"
+      "category": "ai",
+      "url_exclude": "/intl/",
+      "_note": "blog.google 全站 sitemap；排除 /intl/ 區域版（多語系、地區活動新聞）"
     },
     {
       "_section": "Security 研究",
@@ -135,37 +139,120 @@
     },
     {
       "name": "掘金",
-      "url": "https://juejin.cn/rss",
-      "type": "rss",
-      "category": "tech"
-    },
-    {
-      "name": "r/programming",
-      "url": "https://www.reddit.com/r/programming/new/.rss",
-      "type": "rss",
+      "url": "https://juejin.cn/",
+      "type": "juejin",
       "category": "tech",
-      "request_interval_seconds": 60
+      "_note": "juejin.cn/rss 已改回傳反爬蟲頁面，改用網站自己使用的公開 JSON API（熱門文章）"
     },
     {
-      "name": "r/webdev",
-      "url": "https://www.reddit.com/r/webdev/new/.rss",
+      "_section": "Engineering blogs（InfoQ 常引用，2026-12 加入）",
+      "name": "Netflix Tech Blog",
+      "url": "https://netflixtechblog.com/feed",
       "type": "rss",
-      "category": "devtools",
-      "request_interval_seconds": 60
+      "category": "engineering"
     },
     {
-      "name": "r/ClaudeAI",
-      "url": "https://www.reddit.com/r/ClaudeAI/new/.rss",
+      "name": "Pinterest Engineering",
+      "url": "https://medium.com/feed/pinterest-engineering",
       "type": "rss",
-      "category": "ai",
-      "request_interval_seconds": 60
+      "category": "engineering"
     },
     {
-      "name": "r/ExperiencedDevs",
-      "url": "https://www.reddit.com/r/ExperiencedDevs/new/.rss",
+      "name": "Yelp Engineering",
+      "url": "https://engineeringblog.yelp.com/feed.xml",
       "type": "rss",
-      "category": "engineering",
-      "request_interval_seconds": 60
+      "category": "engineering"
+    },
+    {
+      "name": "Grab Engineering",
+      "url": "https://engineering.grab.com/feed.xml",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "name": "Airbnb Engineering",
+      "url": "https://medium.com/feed/airbnb-engineering",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "name": "Dropbox Tech",
+      "url": "https://dropbox.tech/feed",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "name": "Agoda Engineering",
+      "url": "https://medium.com/feed/agoda-engineering",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "name": "Hotstar Tech",
+      "url": "https://blog.hotstar.com/feed",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "name": "Martin Fowler",
+      "url": "https://martinfowler.com/feed.atom",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "name": "Datadog Engineering",
+      "url": "https://www.datadoghq.com/blog/engineering/index.xml",
+      "type": "rss",
+      "category": "engineering"
+    },
+    {
+      "_section": "產品 / 平台 blogs（InfoQ 常引用，量較大）",
+      "name": "Cloudflare Blog",
+      "url": "https://blog.cloudflare.com/rss/",
+      "type": "rss",
+      "category": "cloud"
+    },
+    {
+      "name": "Google Cloud Blog",
+      "url": "https://cloudblog.withgoogle.com/rss/",
+      "type": "rss",
+      "category": "cloud"
+    },
+    {
+      "name": "AWS Architecture Blog",
+      "url": "https://aws.amazon.com/blogs/architecture/feed/",
+      "type": "rss",
+      "category": "cloud"
+    },
+    {
+      "name": "Docker Blog",
+      "url": "https://www.docker.com/feed/",
+      "type": "rss",
+      "category": "devtools"
+    },
+    {
+      "name": "Grafana Blog",
+      "url": "https://grafana.com/blog/index.xml",
+      "type": "rss",
+      "category": "devtools"
+    },
+    {
+      "name": "JetBrains Blog",
+      "url": "https://blog.jetbrains.com/feed/",
+      "type": "rss",
+      "category": "devtools"
+    },
+    {
+      "name": "CNCF Blog",
+      "url": "https://www.cncf.io/feed/",
+      "type": "rss",
+      "category": "cloud"
+    },
+    {
+      "name": "Rust Blog",
+      "url": "https://blog.rust-lang.org/feed.xml",
+      "type": "rss",
+      "category": "devtools"
     }
   ]
 }

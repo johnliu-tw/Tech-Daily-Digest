@@ -62,6 +62,23 @@ class MainFlowTest(unittest.TestCase):
             line.close()
         self.assertFalse(self.archive.exists() and any(self.archive.iterdir()))
 
+    def test_already_sent_articles_are_excluded_before_analysis(self):
+        from datetime import datetime, timedelta, timezone
+        from archive import save_archive
+        yesterday = datetime.now(timezone.utc) - timedelta(days=1)
+        save_archive({"main": [ev("old", "AI", url="https://example.com/sent")]}, self.archive, yesterday)
+        crawled = [
+            {"title": "sent", "source": "S", "url": "https://www.example.com/sent/?utm_source=rss", "published_at": "x", "summary": ""},
+            {"title": "fresh", "source": "S", "url": "https://example.com/fresh", "published_at": "x", "summary": ""},
+        ]
+        with mock.patch.object(main_mod, "crawl_all", return_value=crawled), \
+             mock.patch.object(main_mod, "analyze", return_value=EVENTS) as analyze, \
+             mock.patch.object(sys, "argv", ["main.py", "--dry-run"]):
+            with self.assertRaises(SystemExit):
+                main_mod.main()
+        sent_to_llm = analyze.call_args.args[0]
+        self.assertEqual([a["title"] for a in sent_to_llm], ["fresh"])
+
     def test_dry_run_skips_archive_unless_flag(self):
         self.assertEqual(self._run("--dry-run"), 0)
         self.assertFalse(self.archive.exists())

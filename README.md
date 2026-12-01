@@ -6,7 +6,7 @@
 
 ```
 每日 GitHub Actions 觸發（台灣時間早上 8:00）
-  → crawler.py  抓取 RSS / Sitemap / 通用網頁（過去 24 小時）
+  → crawler.py  抓取 RSS / Sitemap / 通用網頁（過去 36 小時）
   → analyzer.py 呼叫 Gemini API 分析（單次 API call）
   → notifier.py 傳送到 LINE 個人或群組
 ```
@@ -39,7 +39,7 @@
 
 ### 1. 設定新聞來源
 
-編輯 `config/sources.json`，支援三種來源類型：
+編輯 `config/sources.json`，支援四種來源類型：
 
 ```json
 { "sources": [
@@ -69,10 +69,14 @@
 | type | 說明 | 建議 |
 |---|---|---|
 | `rss` | RSS / Atom feed | 優先使用，效率最高 |
-| `sitemap` | XML sitemap（含 Google News 格式）| 有 sitemap 但無 RSS 時使用 |
+| `sitemap` | XML sitemap（含 Google News 格式）；可加 `url_include` / `url_exclude` regex 篩 URL，沒有標題時會抓文章頁補 | 有 sitemap 但無 RSS（或 RSS 沒日期）時使用 |
 | `web` | 通用網頁（trafilatura 自動提取）| 最後手段，每篇多一次 HTTP request |
+| `juejin` | 掘金公開 JSON API | 僅供掘金使用 |
 
-爬蟲只收錄回溯時數內的文章（預設 24 小時）。低頻更新來源在週末或沒有新文章時顯示 `0 篇` 是正常結果；日誌會同時列出 feed 項目數、超出區間篇數和日期不明篇數，方便判斷是否真的抓取失敗。Reddit 來源可在來源設定用 `request_interval_seconds` 控制同網域請求間隔；目前設為 60 秒以避免連續請求觸發限流。
+爬蟲只收錄回溯時數內的文章（預設 36 小時：GitHub Actions 排程實際啟動時間每天浮動 5–16 小時，24 小時區間會在兩次執行之間留下缺口）。只精確到「日」的日期（sitemap lastmod、多數網頁爬取）改以「日」比對，避免前一天的文章被時區差擋掉；因此可能跨天重複出現的文章，會依 `archive/` 近 14 天（`output.dedupe_days`）已推播紀錄排除。低頻更新來源在週末或沒有新文章時顯示 `0 篇` 是正常結果；日誌會同時列出 feed 項目數、超出區間篇數和日期不明篇數，方便判斷是否真的抓取失敗。同網域請求間隔可用來源設定的 `request_interval_seconds` 控制。
+
+> Reddit 已於 2026-11-13 停止 RSS，並自 2026-10-31 起不再受理新的 Data API 申請，因此 Reddit 來源已移除。
+> 掘金的 `juejin.cn/rss` 改回傳反爬蟲頁面，改用 `type: "juejin"`（網站本身使用的公開 JSON API，取熱門文章）。
 
 ### 2. 取得 API 金鑰
 
@@ -140,7 +144,8 @@ LINE_TARGET_ID=U開頭的UserId
 排程預設每天 **UTC 00:00（台灣時間早上 8:00）** 自動執行。
 如需調整，編輯 `.github/workflows/daily.yml` 的 `cron` 欄位。
 
-也可以在 GitHub Actions 頁面點 **Run workflow** 手動觸發。
+也可以在 GitHub Actions 頁面點 **Run workflow** 手動觸發。勾選 `crawl_only` 時只跑單元測試和爬蟲（不呼叫 Gemini、不推播 LINE、不存檔），
+可用來檢查各來源在 Actions 的網路環境下抓不抓得到（`gh workflow run daily.yml -f crawl_only=true`）。
 
 LINE 推播成功後，當天內容會寫進 `archive/YYYY-MM.md`（台灣日期，同日重跑會覆蓋當天區段），
 並由 workflow 以 `github-actions[bot]` 身分 commit 回 repo（workflow 已設定 `permissions: contents: write`）。

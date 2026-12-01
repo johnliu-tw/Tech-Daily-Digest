@@ -47,3 +47,40 @@ class ArchiveTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SentUrlsTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_normalize_url(self):
+        from archive import normalize_url
+        self.assertEqual(
+            normalize_url("https://www.InfoQ.com/news/2026/11/x/?utm_campaign=a&utm_source=b#top"),
+            normalize_url("https://infoq.com/news/2026/11/x"),
+        )
+        self.assertNotEqual(normalize_url("https://a.com/p?id=1"), normalize_url("https://a.com/p?id=2"))
+
+    def test_loads_recent_days_across_months_excluding_today(self):
+        from archive import load_sent_urls, normalize_url
+        at = lambda y, m, d: datetime(y, m, d, 1, tzinfo=timezone.utc)
+        save_archive({"main": [ev("nov28", "AI", url="https://a.com/nov28?utm_source=x")]}, self.dir, at(2026, 11, 28))
+        save_archive({"main": [ev("nov01", "AI", url="https://a.com/nov01")]}, self.dir, at(2026, 11, 1))
+        save_archive({"main": [ev("dec01", "AI", url="https://a.com/dec01")],
+                      "beginner": [ev("b", "DevTools", url="https://a.com/dec01-b")]}, self.dir, at(2026, 12, 1))
+        save_archive({"main": [ev("today", "AI", url="https://a.com/today")]}, self.dir, at(2026, 12, 2))
+
+        urls = load_sent_urls(self.dir, days=14, now=at(2026, 12, 2))
+        self.assertIn(normalize_url("https://a.com/nov28"), urls)
+        self.assertIn(normalize_url("https://a.com/dec01"), urls)
+        self.assertIn(normalize_url("https://a.com/dec01-b"), urls)
+        self.assertNotIn(normalize_url("https://a.com/nov01"), urls)   # 超過 14 天
+        self.assertNotIn(normalize_url("https://a.com/today"), urls)   # 今天重跑不該被排除
+
+    def test_missing_dir(self):
+        from archive import load_sent_urls
+        self.assertEqual(load_sent_urls(self.dir / "nope"), set())

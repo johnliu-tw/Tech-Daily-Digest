@@ -14,7 +14,8 @@
     "_comment_target_id": "user 模式: 用戶的 userId；group 模式: 群組的 groupId"
   },
   "crawler": {
-    "lookback_hours": 24,
+    "lookback_hours": 36,
+    "_comment_lookback": "回溯時數。Actions 排程實際啟動時間會延遲 5–16 小時且每天不同，36 小時可涵蓋兩次執行間的缺口；重複文章由 archive 去重排除",
     "max_articles_per_source": 5,
     "_comment_max": "每個來源最多收錄幾篇（web 類型實際檢查數 = max_articles_per_source × 3）",
     "max_content_chars": 500,
@@ -34,6 +35,8 @@
       "reserve_events": 4,
       "_comment": "今日精選的主題平衡：Security 上限、各 category 上限、建議最少涵蓋類別數、備選遞補數"
     },
+    "dedupe_days": 14,
+    "_comment_dedupe": "排除 archive/ 近 N 天已推播過的文章（不含當天，方便同日重跑）",
     "summary_language": "zh-TW",
     "_comment": "摘要語言: 'zh-TW'（繁中）或 'en'（英文）"
   }

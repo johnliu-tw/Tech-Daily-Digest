@@ -3,12 +3,15 @@ crawler.py - 通用內容抓取器，支援三種模式：
   - rss     : RSS / Atom feed（feedparser）
   - sitemap : XML sitemap，含 Google News sitemap 格式
   - web     : 通用網頁（trafilatura 自動提取，相當於瀏覽器閱讀模式）
+  - juejin  : 掘金公開 JSON API（RSS 已被反爬蟲頁面取代）
 
 日期過濾策略（多層 fallback）：
   1. Feed / sitemap 的原生時間欄位
   2. trafilatura 提取的 metadata 日期
   3. HTML 中的 JSON-LD / OpenGraph / <time> 標籤
   4. URL 中的日期樣式（/2025/02/21/、/20250221/ 等）
+只精確到「日」的日期以「日」比對回溯區間（見 _in_window），
+跨天重複由 main.py 依 archive/ 已推播紀錄排除。
 """
 
 import calendar
@@ -96,6 +99,22 @@ def _parse_date_str(s: str) -> Optional[datetime]:
         return _to_utc(dateparser.parse(s))
     except Exception:
         return None
+
+
+def _is_day_precision(dt: datetime) -> bool:
+    """
+    日期只精確到「日」（例如 trafilatura / sitemap lastmod / URL 只給 2026-11-30）。
+    這類值解析後會是 UTC 00:00:00；若用小時精確比對，前一天的文章常會被擋掉。
+    """
+    return (dt.hour, dt.minute, dt.second, dt.microsecond) == (0, 0, 0, 0) \
+        and dt.utcoffset() == timedelta(0)
+
+
+def _in_window(pub_dt: datetime, cutoff: datetime) -> bool:
+    """回溯區間判斷：精確時間用 cutoff 比對；只有日期的以「日」比對（cutoff 當天以後都收）"""
+    if _is_day_precision(pub_dt):
+        return pub_dt.date() >= cutoff.astimezone(timezone.utc).date()
+    return pub_dt >= cutoff
 
 
 def _date_from_url(url: str) -> Optional[datetime]:
@@ -280,7 +299,7 @@ def fetch_rss(source: dict, cutoff: datetime, max_per_source: int,
             if pub_dt is None:
                 missing_dates += 1
                 continue
-        if pub_dt < cutoff:
+        if not _in_window(pub_dt, cutoff):
             outside_window += 1
             continue
 
@@ -335,15 +354,21 @@ def fetch_sitemap(source: dict, cutoff: datetime, max_per_source: int,
     """
     解析 XML sitemap（支援一般格式與 Google News sitemap）
     新聞 sitemap 含精確 <news:publication_date>，準確度高。
+    一般 sitemap 只有 <lastmod>（常只到「日」），以「日」比對回溯區間。
+
+    選用設定：
+      url_include : regex，只收符合的 URL（例如只要 /blog/ 底下的文章）
+      url_exclude : regex，排除符合的 URL（例如 /intl/ 區域版文章）
+    沒有 <news:title> 時會抓文章頁補標題與摘要（最多 max_per_source 篇）。
     """
     sitemap_urls = _resolve_sitemaps(source["url"], session)
-    articles = []
+    include = re.compile(source["url_include"]) if source.get("url_include") else None
+    exclude = re.compile(source["url_exclude"]) if source.get("url_exclude") else None
+    candidates = []
     sitemap_entries = 0
     outside_window = 0
 
     for sm_url in sitemap_urls:
-        if len(articles) >= max_per_source:
-            break
         try:
             resp = session.get(sm_url)
             resp.raise_for_status()
@@ -354,13 +379,16 @@ def fetch_sitemap(source: dict, cutoff: datetime, max_per_source: int,
 
         for url_el in root.iter(f"{{{NS['sm']}}}url"):
             sitemap_entries += 1
-            if len(articles) >= max_per_source:
-                break
-
             loc_el = url_el.find(f"{{{NS['sm']}}}loc")
             if loc_el is None or not loc_el.text:
                 continue
             article_url = loc_el.text.strip()
+            if urlparse(article_url).path.strip("/") == "":
+                continue  # 首頁不是文章
+            if include and not include.search(article_url):
+                continue
+            if exclude and exclude.search(article_url):
+                continue
 
             # 嘗試取日期：Google News > lastmod > 略過
             pub_dt = None
@@ -371,29 +399,95 @@ def fetch_sitemap(source: dict, cutoff: datetime, max_per_source: int,
                 lastmod = url_el.find(f"{{{NS['sm']}}}lastmod")
                 if lastmod is not None and lastmod.text:
                     pub_dt = _parse_date_str(lastmod.text)
-            if pub_dt is None or pub_dt < cutoff:
-                if pub_dt is not None:
-                    outside_window += 1
+            if pub_dt is None:
+                continue
+            if not _in_window(pub_dt, cutoff):
+                outside_window += 1
                 continue
 
-            # 取標題：Google News sitemap 有 <news:title>
-            title = ""
             news_title = url_el.find(f"{{{NS['news']}}}title")
-            if news_title is not None and news_title.text:
-                title = news_title.text.strip()
+            title = news_title.text.strip() if news_title is not None and news_title.text else ""
+            candidates.append((pub_dt, article_url, title))
 
-            articles.append({
-                "title":        title or article_url,
-                "url":          article_url,
-                "published_at": pub_dt.isoformat(),
-                "summary":      "",   # sitemap 通常無內文，讓 Claude 用標題判斷
-                "source":       source["name"],
-                "category":     source.get("category", "tech"),
-            })
+    # sitemap 通常不依時間排序：取最新的 max_per_source 篇
+    candidates.sort(key=lambda c: c[0], reverse=True)
+    articles = []
+    for pub_dt, article_url, title in candidates[:max_per_source]:
+        summary = ""
+        if not title:
+            detail = _scrape_article(article_url, max_chars, session)
+            if detail:
+                title = detail.get("title") or ""
+                summary = detail.get("summary") or ""
+        articles.append({
+            "title":        title or article_url,
+            "url":          article_url,
+            "published_at": pub_dt.isoformat(),
+            "summary":      summary,
+            "source":       source["name"],
+            "category":     source.get("category", "tech"),
+        })
 
     logger.info(
         f"[{source['name']}] Sitemap: {len(articles)} 篇 "
-        f"(sitemap URLs={sitemap_entries}, 超出回溯區間={outside_window})"
+        f"(sitemap URLs={sitemap_entries}, 區間內={len(candidates)}, 超出回溯區間={outside_window})"
+    )
+    return articles
+
+
+# ── 掘金（官方網站使用的公開 JSON API；juejin.cn/rss 已改回傳反爬蟲頁面）──────────
+
+JUEJIN_FEED_API = "https://api.juejin.cn/recommend_api/v1/article/recommend_all_feed?aid=2608&uuid=0"
+
+
+def fetch_juejin(source: dict, cutoff: datetime, max_per_source: int,
+                 max_chars: int, session: requests.Session) -> list[dict]:
+    """
+    抓掘金熱門文章（sort_type=3，約近 3 天熱門），保留回溯區間內的，依按讚 + 收藏排序。
+    """
+    payload = {
+        "id_type": 2, "client_type": 2608,
+        "sort_type": source.get("sort_type", 3),
+        "cursor": "0", "limit": source.get("fetch_limit", 40),
+    }
+    try:
+        resp = session.post(JUEJIN_FEED_API, json=payload)
+        resp.raise_for_status()
+        data = resp.json()
+        if data.get("err_no") != 0:
+            raise ValueError(f"err_no={data.get('err_no')} {data.get('err_msg')}")
+    except Exception as e:
+        logger.warning(f"[{source['name']}] 掘金 API 抓取失敗: {e}")
+        return []
+
+    items, outside_window = [], 0
+    for item in data.get("data") or []:
+        info = (item.get("item_info") or {}).get("article_info")
+        if not info or not info.get("article_id"):
+            continue  # 廣告等非文章項目
+        try:
+            pub_dt = datetime.fromtimestamp(int(info["ctime"]), tz=timezone.utc)
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not _in_window(pub_dt, cutoff):
+            outside_window += 1
+            continue
+        score = int(info.get("digg_count") or 0) + int(info.get("collect_count") or 0)
+        items.append((score, pub_dt, info))
+
+    items.sort(key=lambda t: t[0], reverse=True)
+    articles = [{
+        "title":        info.get("title", "").strip(),
+        "url":          f"https://juejin.cn/post/{info['article_id']}",
+        "published_at": pub_dt.isoformat(),
+        "summary":      (info.get("brief_content") or "")[:max_chars],
+        "source":       source["name"],
+        "category":     source.get("category", "tech"),
+    } for _, pub_dt, info in items[:max_per_source]]
+
+    logger.info(
+        f"[{source['name']}] Juejin: {len(articles)} 篇 "
+        f"(API items={len(data.get('data') or [])}, 超出回溯區間={outside_window})"
     )
     return articles
 
@@ -458,7 +552,7 @@ def fetch_web(source: dict, cutoff: datetime, max_per_source: int,
     通用網頁爬取：
     1. 抓取列表頁，提取文章連結
     2. 逐篇抓取，用 trafilatura 提取內容與日期
-    3. 依時間過濾（24 小時內）
+    3. 依時間過濾（回溯區間內）
     """
     selector    = source.get("article_selector")
     max_to_check = source.get("max_articles", max_per_source * 3)
@@ -499,7 +593,7 @@ def fetch_web(source: dict, cutoff: datetime, max_per_source: int,
             logger.debug(f"  [日期不明] {result['title'] or link}")
             missing_dates += 1
             pub_dt_str = "unknown"
-        elif pub_dt < cutoff:
+        elif not _in_window(pub_dt, cutoff):
             outside_window += 1
             continue
         else:
@@ -532,7 +626,7 @@ def crawl_all(sources_config: dict, settings: dict) -> list[dict]:
     依 sources.json 設定，分派到對應爬取策略，回傳合併文章列表。
     """
     cfg            = settings.get("crawler", {})
-    lookback_hours = cfg.get("lookback_hours", 24)
+    lookback_hours = cfg.get("lookback_hours", 36)
     max_per_source = cfg.get("max_articles_per_source", 5)
     max_chars      = cfg.get("max_content_chars", 500)
     timeout        = cfg.get("request_timeout", 15)
@@ -545,6 +639,7 @@ def crawl_all(sources_config: dict, settings: dict) -> list[dict]:
         "rss":     fetch_rss,
         "sitemap": fetch_sitemap,
         "web":     fetch_web,
+        "juejin":  fetch_juejin,
     }
 
     all_articles = []
